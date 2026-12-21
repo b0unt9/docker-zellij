@@ -1,0 +1,22 @@
+# Binaries fetched by scripts/fetch-binaries.sh
+bin/
+dist/
+
+# Downloaded release artifacts
+*.tar.gz
+*.sha256sum
+*_checksums.txt
+SHA256SUMS
+gosu-amd64
+gosu-arm64
+
+# Local runtime data from docker-compose.example.yml
+config/
+docker-compose.yml
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

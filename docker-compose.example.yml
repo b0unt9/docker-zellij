@@ -1,0 +1,41 @@
+# Example Docker Compose setup for b0unt9/zellij.
+#
+#   cp docker-compose.example.yml docker-compose.yml
+#   docker compose up -d
+#   docker logs zellij    # the initial Zellij login token is printed on first start
+#
+# Then open http://<host>:8082 (or https://<host>:8082 with USE_HTTPS=true),
+# pass the Basic Auth prompt if enabled, and log in to Zellij with the token.
+
+services:
+  zellij:
+    # Docker Hub image. The same image is published to GHCR:
+    #   image: ghcr.io/b0unt9/zellij:latest
+    # Distro-specific variants are available too, e.g. b0unt9/zellij:alpine-3.22-latest
+    image: b0unt9/zellij:latest
+    container_name: zellij
+    restart: unless-stopped
+    # Optional: a minimal init process as PID 1 that reaps orphaned processes.
+    init: true
+    ports:
+      # Keep the container side equal to PORT below.
+      - "8082:8082"
+    environment:
+      # Single port served by the embedded Caddy reverse proxy.
+      PORT: "8082"
+      # true: HTTPS only (custom cert in /config/zellij or Caddy's internal CA).
+      # false: plain HTTP only (use behind your own TLS-terminating proxy).
+      USE_HTTPS: false
+      # Optional Caddy Basic Auth in front of Zellij's own token login.
+      # Disabled by default; enabled only when BOTH AUTH_USER and AUTH_PASS are set.
+      # AUTH_USER: "admin"
+      # AUTH_PASS: "changeme"
+      # UID/GID that owns /config/zellij and runs zellij and caddy ("0" for root).
+      PUID: "1000"
+      PGID: "1000"
+      # Optional: container timezone (IANA format, e.g. "Etc/UTC").
+      # TZ: "Etc/UTC"
+    volumes:
+      # Home directory of the runtime user. Generated files live flat in
+      # ./config/zellij (config.kdl, Caddyfile, optional cert.pem/key.pem).
+      - ./config:/config

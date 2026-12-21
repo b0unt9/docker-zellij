@@ -1,0 +1,33 @@
+# Only Dockerfile, entrypoint.sh and bin/ are needed in the build context.
+# bin/ (pre-fetched zellij, caddy and gosu binaries) must stay included.
+
+# Version control and CI
+.git
+.gitignore
+.gitattributes
+.github
+
+# Helper scripts (binaries are fetched outside Docker)
+scripts
+
+# Documentation and project metadata
+*.md
+docs
+LICENSE
+
+# Compose files and local runtime data
+docker-compose*.yml
+compose*.yml
+config
+
+# Editors, OS files and leftovers
+.vscode
+.idea
+*.swp
+.DS_Store
+Thumbs.db
+*.tar.gz
+dist
+
+# Never exclude the binaries
+!bin/

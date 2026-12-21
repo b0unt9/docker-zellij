@@ -1,0 +1,20 @@
+services:
+  zellij:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: zellij
+    restart: unless-stopped
+    init: true
+    ports:
+      - "8082:8082"
+    environment:
+      PORT: "8082"
+      USE_HTTPS: true
+      # AUTH_USER: "admin"
+      # AUTH_PASS: "changeme"
+      PUID: "0"
+      PGID: "0"
+      TZ: "Asia/Seoul"
+    volumes:
+      - ./config:/config
