@@ -15,8 +15,8 @@ services:
     image: b0unt9/zellij:latest
     container_name: zellij
     restart: unless-stopped
-    # Optional: a minimal init process as PID 1 that reaps orphaned processes.
-    init: true
+    # No `init: true` needed: the image runs tini as PID 1 (reaps zombies and
+    # forwards signals), and it also works if you enable Docker's init anyway.
     ports:
       # Keep the container side equal to PORT below.
       - "8082:8082"

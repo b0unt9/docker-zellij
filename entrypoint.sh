@@ -7,8 +7,9 @@
 #   /config/zellij/config.kdl (first start only) and /config/zellij/Caddyfile
 #   (every start), then drop privileges with gosu.
 # Stage 2 (runtime user, "__supervise"): create and print an initial Zellij web
-#   login token if none exists yet, run `zellij web` on 127.0.0.1:8083 and
-#   `caddy run` on PORT, and stop both cleanly on SIGINT or SIGTERM.
+#   login token if none exists yet, start `caddy run` on PORT in a background
+#   watchdog subshell, and `exec` `zellij web` on 127.0.0.1:8083 in the
+#   foreground. tini (PID 1) forwards signals to the whole process group.
 #
 # Strict POSIX sh: no bashisms.
 
@@ -50,9 +51,7 @@ ZELLIJ_DATA_DIR="${XDG_DATA_HOME}/zellij"
 RUN_USER=""
 RUN_GROUP=""
 DO_CHOWN=false
-ZELLIJ_PID=""
-CADDY_PID=""
-SLEEP_PID=""
+MAIN_PID=""
 
 log() {
     printf '[entrypoint] %s\n' "$*"
@@ -451,45 +450,15 @@ save_token_file() {
 # Stage 2: process supervision
 # ---------------------------------------------------------------------------
 
-stop_services() {
-    trap '' INT TERM
-    for _ss_pid in "$CADDY_PID" "$ZELLIJ_PID" "$SLEEP_PID"; do
-        if [ -n "$_ss_pid" ]; then
-            kill -TERM "$_ss_pid" 2>/dev/null || true
-        fi
-    done
-
-    # Give both processes up to 10 seconds to exit, then force them.
-    _ss_tries=0
-    while [ "$_ss_tries" -lt 10 ]; do
-        _ss_alive=false
-        for _ss_pid in "$CADDY_PID" "$ZELLIJ_PID"; do
-            if [ -n "$_ss_pid" ] && kill -0 "$_ss_pid" 2>/dev/null; then
-                _ss_alive=true
-            fi
-        done
-        [ "$_ss_alive" = true ] || break
-        sleep 1
-        _ss_tries=$((_ss_tries + 1))
-    done
-    for _ss_pid in "$CADDY_PID" "$ZELLIJ_PID"; do
-        if [ -n "$_ss_pid" ] && kill -0 "$_ss_pid" 2>/dev/null; then
-            warn "Process ${_ss_pid} did not exit in time; sending SIGKILL."
-            kill -KILL "$_ss_pid" 2>/dev/null || true
-        fi
-        if [ -n "$_ss_pid" ]; then
-            wait "$_ss_pid" 2>/dev/null || true
-        fi
-    done
-}
-
-on_signal() {
-    log "Received termination signal; stopping zellij web and caddy..."
-    stop_services
-    log "Shutdown complete."
-    exit 0
-}
-
+# tini (PID 1, `-s -g -e 143`) reaps zombies and forwards signals to the whole
+# process group, so no signal traps or polling loop are needed here.
+#
+# `zellij web` must NOT be started with `&`: a non-interactive POSIX sh starts
+# asynchronous commands with SIGINT and SIGQUIT ignored, the terminal shells
+# spawned by Zellij would inherit that, and Ctrl+C / Ctrl+\ would stop working
+# in web sessions. Instead, caddy runs in a background watchdog subshell and
+# `zellij web` replaces this shell in the foreground via `exec`, keeping the
+# default disposition (SIG_DFL) for SIGINT, SIGQUIT and SIGTERM on every distro.
 supervise() {
     # gosu resets HOME from the passwd entry; restore the image layout.
     export HOME=/config
@@ -504,40 +473,27 @@ supervise() {
 
     ensure_initial_token
 
-    trap on_signal INT TERM
-
-    log "Starting zellij web on ${ZELLIJ_WEB_IP}:${ZELLIJ_WEB_PORT} as $(id -u):$(id -g)..."
-    zellij web --start --ip "$ZELLIJ_WEB_IP" --port "$ZELLIJ_WEB_PORT" &
-    ZELLIJ_PID=$!
+    # After `exec`, this PID belongs to `zellij web`.
+    MAIN_PID=$$
 
     log "Starting caddy on port ${PORT}..."
-    caddy run --config "$CADDYFILE" --adapter caddyfile &
-    CADDY_PID=$!
+    (
+        _cw_stopping=false
+        trap '_cw_stopping=true' INT TERM
+        _cw_rc=0
+        caddy run --config "$CADDYFILE" --adapter caddyfile || _cw_rc=$?
+        [ "$_cw_stopping" = true ] && exit 0
+        if kill -0 "$MAIN_PID" 2>/dev/null; then
+            warn "caddy exited unexpectedly (status ${_cw_rc}); stopping zellij web."
+            # Use SIGUSR1 (not SIGTERM) so tini's `-e 143` does not remap a crash to exit 0.
+            kill -USR1 "$MAIN_PID" 2>/dev/null || kill -TERM "$MAIN_PID" 2>/dev/null || true
+            sleep 2
+            kill -KILL "$MAIN_PID" 2>/dev/null || true
+        fi
+    ) &
 
-    # Caddy is the primary service. Polling with an interruptible `wait` keeps
-    # the traps responsive, and the container stops if either process exits.
-    while :; do
-        if ! kill -0 "$CADDY_PID" 2>/dev/null; then
-            _sv_rc=0
-            wait "$CADDY_PID" || _sv_rc=$?
-            CADDY_PID=""
-            warn "caddy exited unexpectedly (status ${_sv_rc}); stopping."
-            stop_services
-            exit 1
-        fi
-        if ! kill -0 "$ZELLIJ_PID" 2>/dev/null; then
-            _sv_rc=0
-            wait "$ZELLIJ_PID" || _sv_rc=$?
-            ZELLIJ_PID=""
-            warn "zellij web exited unexpectedly (status ${_sv_rc}); stopping."
-            stop_services
-            exit 1
-        fi
-        sleep 2 &
-        SLEEP_PID=$!
-        wait "$SLEEP_PID" || true
-        SLEEP_PID=""
-    done
+    log "Starting zellij web on ${ZELLIJ_WEB_IP}:${ZELLIJ_WEB_PORT} as $(id -u):$(id -g)..."
+    exec zellij web --start --ip "$ZELLIJ_WEB_IP" --port "$ZELLIJ_WEB_PORT"
 }
 
 # ---------------------------------------------------------------------------

@@ -28,7 +28,16 @@ On every start, `entrypoint.sh`:
 2. Resolves or creates the runtime user and group for `PUID`/`PGID`.
 3. Creates `/config/zellij` and generates `config.kdl` there if it does not exist yet. An existing `config.kdl` is never overwritten.
 4. Regenerates `/config/zellij/Caddyfile` from the environment variables.
-5. Drops privileges with `gosu`, creates an initial Zellij web login token if none exists yet (printed in `docker logs`), and supervises `zellij web` (bound to loopback only) and `caddy run`. `SIGINT` and `SIGTERM` stop both cleanly.
+5. Drops privileges with `gosu`, creates an initial Zellij web login token if none exists yet (printed in `docker logs`), starts `caddy run` in a background watchdog, and runs `zellij web` (bound to loopback only) in the foreground via `exec`.
+
+[tini](https://github.com/krallin/tini) is built into the image and runs as PID 1
+(`tini -s -g -e 143`). It reaps zombie processes and forwards signals to both
+services, so `docker stop` shuts down cleanly with exit code 0, and no
+`--init` / `init: true` is needed. Because `zellij web` is never started in the
+background, it keeps the default handling of `SIGINT` and `SIGQUIT`, so
+`Ctrl+C` and `Ctrl+\` work in web terminal sessions on every distro. If
+`caddy` exits unexpectedly, `zellij web` is stopped as well and the container
+exits with a non-zero status.
 
 The Zellij web server only listens on `127.0.0.1:8083` inside the container.
 All outside traffic goes through Caddy.
@@ -36,7 +45,7 @@ All outside traffic goes through Caddy.
 ## Quick start
 
 ```sh
-docker run -d --name zellij --init \
+docker run -d --name zellij \
   -p 8082:8082 \
   -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -v "$PWD/config:/config" \

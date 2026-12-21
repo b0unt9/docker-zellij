@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fetch the static zellij, caddy and gosu binaries for one target architecture.
+# Fetch the static zellij, caddy, gosu and tini binaries for one target architecture.
 #
 # Used by GitHub Actions and for local builds; the Dockerfile never downloads
 # anything itself and only copies the results from ./bin.
@@ -15,6 +15,7 @@
 #                   (a missing leading "v" is added automatically)
 #   CADDY_VERSION   latest (default) or a release tag such as v2.10.2
 #   GOSU_VERSION    latest (default) or a release tag such as 1.17
+#   TINI_VERSION    release tag of tini (default: v0.19.0, pinned)
 #   GITHUB_TOKEN    optional; sent as "Authorization: Bearer" to the GitHub API
 #                   to avoid rate limits
 #
@@ -25,6 +26,7 @@ set -eu
 ZELLIJ_REPO=zellij-org/zellij
 CADDY_REPO=caddyserver/caddy
 GOSU_REPO=tianon/gosu
+TINI_REPO=krallin/tini
 
 log() {
     printf '[fetch-binaries] %s\n' "$*" >&2
@@ -55,6 +57,7 @@ OUT_DIR="${2:-./bin}"
 ZELLIJ_VERSION="${ZELLIJ_VERSION:-latest}"
 CADDY_VERSION="${CADDY_VERSION:-latest}"
 GOSU_VERSION="${GOSU_VERSION:-latest}"
+TINI_VERSION="${TINI_VERSION:-v0.19.0}"
 GITHUB_TOKEN="${GITHUB_TOKEN:-}"
 
 if [ -z "$ARCH" ]; then
@@ -212,17 +215,32 @@ if download "${GOSU_BASE}/SHA256SUMS" "${WORK_DIR}/gosu.SHA256SUMS"; then
 fi
 verify 256 "${WORK_DIR}/${GOSU_ASSET}" "$GOSU_SUM" "${GOSU_ASSET} ${GOSU_TAG}"
 
+# --- tini -------------------------------------------------------------------
+TINI_TAG=$(resolve_tag "$TINI_REPO" "$TINI_VERSION" v)
+TINI_ASSET="tini-static-${ARCH}"
+TINI_BASE="https://github.com/${TINI_REPO}/releases/download/${TINI_TAG}"
+log "Downloading tini ${TINI_TAG} (${ARCH})..."
+download "${TINI_BASE}/${TINI_ASSET}" "${WORK_DIR}/${TINI_ASSET}" ||
+    die "Failed to download ${TINI_BASE}/${TINI_ASSET}."
+TINI_SUM=""
+if download "${TINI_BASE}/${TINI_ASSET}.sha256sum" "${WORK_DIR}/${TINI_ASSET}.sha256sum"; then
+    TINI_SUM=$(checksum_for "$TINI_ASSET" "${WORK_DIR}/${TINI_ASSET}.sha256sum")
+fi
+verify 256 "${WORK_DIR}/${TINI_ASSET}" "$TINI_SUM" "${TINI_ASSET} ${TINI_TAG}"
+
 # --- Install ----------------------------------------------------------------
 cp "${WORK_DIR}/zellij/zellij" "${OUT_DIR}/zellij"
 cp "${WORK_DIR}/caddy/caddy" "${OUT_DIR}/caddy"
 cp "${WORK_DIR}/${GOSU_ASSET}" "${OUT_DIR}/gosu"
-chmod 0755 "${OUT_DIR}/zellij" "${OUT_DIR}/caddy" "${OUT_DIR}/gosu"
+cp "${WORK_DIR}/${TINI_ASSET}" "${OUT_DIR}/tini"
+chmod 0755 "${OUT_DIR}/zellij" "${OUT_DIR}/caddy" "${OUT_DIR}/gosu" "${OUT_DIR}/tini"
 
 cat >"${OUT_DIR}/versions.txt" <<EOF
 arch=${ARCH}
 zellij=${ZELLIJ_TAG}
 caddy=${CADDY_TAG}
 gosu=${GOSU_TAG}
+tini=${TINI_TAG}
 EOF
 
-log "Done: zellij ${ZELLIJ_TAG}, caddy ${CADDY_TAG}, gosu ${GOSU_TAG} (${ARCH}) in ${OUT_DIR}."
+log "Done: zellij ${ZELLIJ_TAG}, caddy ${CADDY_TAG}, gosu ${GOSU_TAG}, tini ${TINI_TAG} (${ARCH}) in ${OUT_DIR}."

@@ -51,11 +51,11 @@ RUN set -eu; \
     fi
 
 # Pre-fetched static binaries and the entrypoint.
-COPY --chmod=0755 bin/zellij bin/caddy bin/gosu /usr/local/bin/
+COPY --chmod=0755 bin/zellij bin/caddy bin/gosu bin/tini /usr/local/bin/
 COPY --chmod=0755 entrypoint.sh /entrypoint.sh
 
 # Fail the build early if any binary cannot run on this base image.
-RUN zellij --version && caddy version && gosu --version
+RUN zellij --version && caddy version && gosu --version && tini --version
 
 ENV HOME=/config \
     XDG_CONFIG_HOME=/config/.config \
@@ -71,4 +71,8 @@ WORKDIR /config
 VOLUME ["/config"]
 EXPOSE 8082
 
-ENTRYPOINT ["/entrypoint.sh"]
+# tini runs as PID 1: it reaps zombies (-s also registers it as a subreaper when
+# PID 1 is something else, e.g. `docker run --init`), forwards signals to the
+# whole process group (-g, so both zellij web and caddy receive SIGTERM), and
+# maps the SIGTERM exit status 143 to 0 for clean `docker stop` exits (-e 143).
+ENTRYPOINT ["/usr/local/bin/tini", "-s", "-g", "-e", "143", "--", "/entrypoint.sh"]
