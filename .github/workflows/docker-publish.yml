@@ -77,13 +77,13 @@ jobs:
         env:
           ZELLIJ_VERSION: v${{ steps.version.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/fetch-binaries.sh amd64 dist/amd64
+        run: sh ./scripts/fetch-binaries.sh amd64 dist/amd64
 
       - name: Fetch binaries (arm64)
         env:
           ZELLIJ_VERSION: v${{ steps.version.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./scripts/fetch-binaries.sh arm64 dist/arm64
+        run: sh ./scripts/fetch-binaries.sh arm64 dist/arm64
 
       - name: Upload binaries (amd64)
         uses: actions/upload-artifact@v4
